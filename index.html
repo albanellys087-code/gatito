@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gatito en su caja</title>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:14px;background:#3a2015;font:1.5rem VT323,monospace;color:#2b1a10}
+canvas{width:min(640px,100%);image-rendering:pixelated;border:5px solid #1d0f09;cursor:pointer;touch-action:none}
+#globo{width:min(640px,100%);background:#fffbd1;border:4px solid #1d0f09;box-shadow:6px 6px 0 #0006;padding:12px 16px}
+#texto{min-height:3.6em;line-height:1.2}
+#opciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button{font:1.25rem VT323,monospace;background:#fff;border:3px solid #1d0f09;padding:4px 12px;cursor:pointer}
+button:hover{background:#ffd27a}
+</style>
+</head>
+<body>
+<canvas id="c" width="240" height="140" aria-label="Gatito en una caja"></canvas>
+<div id="globo"><p id="texto" aria-live="polite">Zzz... (toca al gatito)</p><div id="opciones"></div></div>
+
+<script>
+// ====== DIÁLOGOS: edítalos a tu gusto ======
+const dialogos = {
+  saludo: ["¡Miau! Parece que quieres acariciar un gato. ¿Te ayudo con eso? tocame 😳"],
+  chiste: ["sabes por que el diablo no ha visto un ave polar? por que esta bien, si esta mal es comida mexicana",
+           "Intenté guardar tu archivo, pero me senté encima del teclado. jjjjjjjjj",
+           "Esta caja es mi oficina. Horario: de siesta a siesta."],
+  amor:   ["Prrr... yo también te quiero. Pero no se lo digas a nadie.",
+           "Te regalo mi caja. Bueno, te la presto. Cinco segundos."],
+  comida: ["¿Dijiste atún? Has ganado toda mi atención.",
+           "Llevo tres minutos sin comer. Una tragedia."],
+  cargar: ["¡Wiii! Puedo ver mi casa desde aquí.", "Con cuidado, soy frágil y muy importante."],
+  soltar: ["Aterrizaje perfecto. Diez de diez. no mires mi cuerpo, tengo inseguridades", "El piso está calientito. Me quedo."],
+  volver: ["Hogar, dulce caja."],
+  jugar:  ["¡El ovillo! ¡Es mi enemigo mortal!", "Mira mis reflejos de cazador."],
+  caricia:["Prrrrrr... ahí, justo detrás de la oreja.", "¡Oye! Mi peinado. ...Bueno, sigue."]
+};
+
+// ====== Sonido retro ======
+let audio;
+function nota(f, d, v=0.035){
+  if (!audio) return;
+  const o = audio.createOscillator(), a = audio.createGain(), n = audio.currentTime;
+  o.type = 'sine'; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(f*1.12, n+d);
+  a.gain.setValueAtTime(0.0001, n); a.gain.exponentialRampToValueAtTime(v, n+0.02); a.gain.exponentialRampToValueAtTime(0.0001, n+d);
+  o.connect(a).connect(audio.destination); o.start(n); o.stop(n+d);
+}
+const activar = () => { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); };
+
+// ====== Texto que se escribe ======
+const texto = document.getElementById('texto'), ops = document.getElementById('opciones');
+let hablando = false, reloj, despierto = false, feliz = 0, corazones = [];
+function decir(tipo){
+  const lista = dialogos[tipo], frase = lista[Math.random()*lista.length|0];
+  clearInterval(reloj); let i = 0; hablando = true; texto.textContent = '';
+  reloj = setInterval(() => {
+    const letra = frase[i++]; texto.textContent += letra;
+    if (letra !== ' ' && i % 3 === 1) nota(300 + (letra.charCodeAt(0) % 8) * 20, 0.11);
+    if (i >= frase.length){ clearInterval(reloj); hablando = false; }
+  }, 45);
+}
+[['Cuéntame algo','chiste'],['Te quiero','amor'],['¿Atún?','comida']].forEach(([nombre,tipo]) => {
+  const b = document.createElement('button'); b.textContent = nombre; b.hidden = true;
+  b.onclick = () => { activar(); if (tipo==='amor') amor(); decir(tipo); };
+  ops.append(b);
+});
+function amor(){ feliz = 30; for (let i=0;i<5;i++) corazones.push({x:pos.x+55+Math.random()*50, y:pos.y+30+Math.random()*20}); }
+
+let mira = 0, modo = 'caja', agarre = null, ovillo = null;
+const CAJA = {x:40, y:14}, pos = {...CAJA};
+const c = document.getElementById('c'), g = c.getContext('2d');
+const punto = e => { const r = c.getBoundingClientRect(); return {x:(e.clientX-r.left)*240/r.width, y:(e.clientY-r.top)*140/r.height}; };
+const limitar = (v,a,b) => Math.max(a, Math.min(b, v));
+function despertar(){ if (despierto) return false; despierto = true; [...ops.children].forEach(b => b.hidden = false); decir('saludo'); return true; }
+c.onpointerdown = e => {
+  activar(); const p = punto(e);
+  if (Math.abs(p.x-(pos.x+80)) < 30 && p.y > pos.y+20 && p.y < pos.y+102){
+    agarre = {inicio:p, dx:p.x-pos.x, dy:p.y-pos.y, movido:false}; c.setPointerCapture(e.pointerId);
+  } else if (ovillo) { ovillo.vx = (ovillo.x-p.x)/8; ovillo.vy = (ovillo.y-p.y)/8; }
+};
+c.onpointermove = e => {
+  const p = punto(e); mira = limitar(Math.round((p.x-pos.x-80)/30), -2, 2);
+  if (!agarre) return;
+  if (!agarre.movido && Math.hypot(p.x-agarre.inicio.x, p.y-agarre.inicio.y) > 5){
+    agarre.movido = true; modo = 'cargado'; nota(520,.35,.04); if (!despertar()) decir('cargar');
+  }
+  if (agarre.movido){ pos.x = limitar(p.x-agarre.dx, -50, 130); pos.y = limitar(p.y-agarre.dy, -18, 38); }
+};
+c.onpointerup = c.onpointercancel = () => {
+  if (!agarre) return;
+  if (!agarre.movido){ nota(520,.35,.04); if (!despertar()){ amor(); decir('caricia'); } }
+  else if (Math.abs(pos.x-CAJA.x) < 30 && pos.y < CAJA.y+16){ modo = 'caja'; Object.assign(pos, CAJA); decir('volver'); }
+  else { modo = 'suelo'; pos.y = limitar(pos.y+12, 4, 38); decir('soltar'); }
+  agarre = null;
+};
+function boton(nombre, accion){ const b = document.createElement('button'); b.textContent = nombre; b.hidden = true; b.onclick = () => { activar(); accion(); }; ops.append(b); }
+boton('Jugar con el ovillo', () => { ovillo = {x:30, y:115, vx:4, vy:1.5}; modo = 'suelo'; decir('jugar'); });
+boton('A la caja', () => { ovillo = null; if (modo !== 'caja') modo = 'volviendo'; });
+
+// ====== Dibujo ======
+const R = (x,y,w,h,col) => { g.fillStyle = col; g.fillRect(Math.round(x),Math.round(y),w,h); };
+function ovalo(cx,cy,rx,ry,col,borde='#4a2416'){
+  [[rx+1,ry+1,borde],[rx,ry,col]].forEach(([a,b,k]) => {
+    for (let y=-b;y<=b;y++){ const w = Math.round(a*Math.sqrt(1-(y*y)/(b*b))); R(cx-w,cy+y,w*2+1,1,k); }
+  });
+}
+function forma(p,col){ g.fillStyle = col; g.beginPath(); p.forEach(([x,y],i) => i ? g.lineTo(x,y) : g.moveTo(x,y)); g.closePath(); g.fill(); }
+
+// Piso de ladrillos (se dibuja una sola vez)
+const piso = document.createElement('canvas'); piso.width=240; piso.height=140;
+{ const p = piso.getContext('2d');
+  for (let y=0;y<140;y++) for (let x=0;x<240;x++){
+    const v = y - x*.22, f = Math.floor(v/13), u = x + y*.7 + (f&1)*11;
+    const junta = ((v%13)+13)%13 < 1.4 || u%23 < 1.4;
+    let col = junta ? '#8a4a22' : ['#e8a24a','#f0ae55','#dd9440'][Math.abs(f*7+Math.floor(u/23))%3];
+    if (!junta && ((v%13)+13)%13 < 3) col = '#ffc672';
+    if (x + y*1.8 < 70) col = junta ? '#3d1d10' : '#6e3a1e';
+    p.fillStyle = col; p.fillRect(x,y,1,1);
+  }
+}
+
+let t = 0;
+function cajaAtras(){
+  g.save(); g.translate(CAJA.x, CAJA.y);
+  ovalo(82,107,50,8,'#9c5a28','#b06c30');
+  forma([[38,74],[122,74],[116,58],[44,58]],'#6b3f22');
+  forma([[44,58],[116,58],[112,50],[48,50]],'#b98250');
+  g.restore();
+}
+function cajaFrente(){
+  g.save(); g.translate(CAJA.x, CAJA.y);
+  // Frente de la caja
+  R(37,73,87,37,'#4a2416'); R(38,74,85,35,'#c98e55'); R(38,74,85,3,'#e8b378'); R(110,77,13,32,'#a66d3c');
+  R(75,74,12,35,'#e3c08a');
+  forma([[38,74],[24,85],[34,90],[52,77]],'#b98250'); forma([[123,74],[138,84],[128,90],[108,77]],'#a66d3c');
+  // Huella en la caja
+  ovalo(56,97,5,4,'#8a5530','#8a5530'); [-6,0,6].forEach((d,i) => R(55+d,i===1?87:89,3,4,'#8a5530'));
+  g.restore();
+}
+function pintar(){
+  t++; if (feliz) feliz--;
+  let anda = false;
+  if (modo === 'volviendo'){
+    pos.x += limitar(CAJA.x-pos.x, -5, 5); pos.y += limitar(CAJA.y-pos.y, -4, 4); anda = true;
+    if (pos.x === CAJA.x && pos.y === CAJA.y){ modo = 'caja'; decir('volver'); }
+  }
+  if (ovillo){
+    const o = ovillo; o.x += o.vx; o.y += o.vy; o.vx *= .93; o.vy *= .93;
+    if (o.x < 8 || o.x > 232) o.vx *= -1; if (o.y < 60 || o.y > 133) o.vy *= -1;
+    o.x = limitar(o.x,8,232); o.y = limitar(o.y,60,133);
+    if (modo === 'suelo'){
+      const dx = o.x-(pos.x+80), dy = o.y-(pos.y+96);
+      if (Math.hypot(dx,dy) > 14){ pos.x += limitar(dx,-3,3); pos.y = limitar(pos.y+limitar(dy,-2,2), 4, 38); anda = true; }
+      else { o.vx = (Math.random()<.5?-1:1)*(5+Math.random()*4); o.vy = Math.random()*6-3; nota(440,.12); }
+    }
+  }
+  g.drawImage(piso,0,0);
+  cajaAtras();
+  if (modo !== 'caja') cajaFrente();
+  g.save(); g.translate(Math.round(pos.x), Math.round(pos.y) - (anda && t%2 ? 3 : 0));
+  // Cola que se balancea (dentro de la caja)
+  const m = Math.sin(t/(feliz?3:6))*3;
+  const cola = Array.from({length:14},(_,i) => { const k=i/13; return [103+Math.sin(k*2.2)*10+m*k*k, 78-k*34]; });
+  cola.forEach(([x,y]) => ovalo(Math.round(x),Math.round(y),4,4,'#4a2416'));
+  cola.forEach(([x,y]) => ovalo(Math.round(x),Math.round(y),3,3,'#8d5636','#8d5636'));
+  // Cuerpo y cabeza (respiran)
+  const r = Math.sin(t/6) > 0 ? 1 : 0, hy = despierto ? 48 + r : 57 + r, hx = 80;
+  ovalo(80,76,24,22+r,'#f3dfc0');
+  // Orejas
+  const tic = t%47 < 3 ? 2 : 0;
+  [-1,1].forEach(s => {
+    const x = d => hx + s*d;
+    forma([[x(24),hy-4],[x(21),hy-28-(s>0?tic:0)],[x(5),hy-16]],'#4a2416');
+    forma([[x(20),hy-10],[x(19),hy-23-(s>0?tic:0)],[x(10),hy-16]],'#e87a7a');
+  });
+  ovalo(hx,hy,23,19,'#fbeed4');
+  ovalo(hx,hy+4,11,12,'#a8704a','#c99a70');
+  R(hx-2,hy-15,4,10,'#a8704a'); R(hx-18,hy+9,6,3,'#e8cfa8'); R(hx+12,hy+9,6,3,'#e8cfa8');
+  // Ojos
+  const cerrado = !despierto || feliz || t%40 < 2;
+  [-11,11].forEach(d => {
+    if (cerrado){ R(hx+d-4,hy,9,1,'#3a1a10'); R(hx+d-3,hy+1,7,1,'#3a1a10'); }
+    else { ovalo(hx+d,hy,4,4,'#2fa8ef','#3a1a10'); R(hx+d+mira-1,hy-3,2,7,'#0d2342'); R(hx+d-3,hy-3,2,2,'#fff'); }
+  });
+  // Nariz, boca y bigotes
+  R(hx-2,hy+8,5,2,'#d9687a'); R(hx,hy+10,1,2,'#3a1a10');
+  if (hablando && t%3) { R(hx-2,hy+12,5,4,'#3a1a10'); R(hx-1,hy+14,3,2,'#e87a7a'); }
+  else { R(hx-3,hy+12,3,1,'#3a1a10'); R(hx+1,hy+12,3,1,'#3a1a10'); }
+  [-1,1].forEach(s => [8,11].forEach((dy,i) => R(s<0?hx-27:hx+13, hy+dy+i, 15, 1, '#fff')));
+  // Patas y frente de la caja
+  if (modo === 'caja'){ g.restore(); cajaFrente(); g.save(); g.translate(CAJA.x, CAJA.y); }
+  const py = {caja:75, cargado:103, suelo:97, volviendo:97}[modo];
+  [65,96].forEach((x,i) => {
+    const paso = (anda || hablando || modo==='cargado') && (t>>1)%2===i ? 2 : 0;
+    if (modo === 'cargado'){ R(x-4,88,9,py-88,'#4a2416'); R(x-3,88,7,py-88,'#8d5636'); }
+    ovalo(x,py-paso,7,5,'#8d5636'); R(x-3,py+2-paso,1,3,'#4a2416'); R(x+2,py+2-paso,1,3,'#4a2416');
+  });
+  g.restore();
+  if (ovillo){ const x = Math.round(ovillo.x), y = Math.round(ovillo.y);
+    ovalo(x,y,6,6,'#d7263d'); R(x-4,y-2,9,1,'#ff8fa0'); R(x-3,y+2,7,1,'#ff8fa0'); R(x,y-5,1,11,'#ff8fa0'); R(x+6,y+5,7,1,'#d7263d'); }
+  // Corazones y zetas
+  corazones = corazones.filter(h => --h.y > 2);
+  corazones.forEach(h => { R(h.x,h.y,2,2,'#ff4d6d'); R(h.x+3,h.y,2,2,'#ff4d6d'); R(h.x,h.y+2,5,1,'#ff4d6d'); R(h.x+1,h.y+3,3,1,'#ff4d6d'); R(h.x+2,h.y+4,1,1,'#ff4d6d'); });
+  if (!despierto){ g.fillStyle='#fff'; g.font='10px monospace'; [0,1,2].forEach(i => g.fillText('z', 146+i*8, 48-i*8-(t%8))); }
+}
+pintar(); setInterval(pintar, 110);
+</script>
+</body>
+</html>
